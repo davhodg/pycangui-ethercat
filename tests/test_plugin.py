@@ -256,6 +256,9 @@ def test_a_drive_is_enabled_through_its_device_by_the_process_data(app, window, 
     assert wait_for(app, lambda: view.slaves[2]["state"] == "OP")
     device = drive(window)
     assert device.has(0x6040) and device.has(0x2100) is None, "only the process data is known"
+    assert device.cycles(0x60FF, 0), "a mapped output is sent every cycle"
+    assert not device.cycles(0x6041, 0), "an input is not written at all"
+    assert not device.cycles(0x2100, 0), "an SDO is sent once"
 
     def enable():
         # One after another, with nothing read between, as the CiA 402 pane

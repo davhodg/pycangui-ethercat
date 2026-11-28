@@ -118,6 +118,12 @@ class EthercatDevice(QObject):
         # The master is this one: nothing else writes the outputs.
         return []
 
+    def cycles(self, index: int, sub: int = 0) -> bool:
+        # A mapped output goes round the ring every cycle, as last written;
+        # anything else is an SDO, sent once.
+        entry = self._entry(index, sub)
+        return entry is not None and entry["dir"] == "out"
+
     # --- kept up to date by the provider -----------------------------------------------
     def refresh(self) -> None:
         if self.available():
