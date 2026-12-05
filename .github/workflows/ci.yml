@@ -28,8 +28,14 @@ jobs:
           # run on any glibc from 2.35 on.
           - os: ubuntu-22.04
             python: "3.12"
+          # PySide6 for ARM Linux needs glibc 2.39, so the Python tests run on
+          # 24.04; the helper is built and its C tests run on 22.04 too, for
+          # the release, as ARM boards' systems are often older.
+          - os: ubuntu-24.04-arm
+            python: "3.14"
           - os: ubuntu-22.04-arm
             python: "3.14"
+            build-only: true
           # Npcap installs ARM64 DLLs on Windows on ARM and no x64 ones, so the
           # helper is built for it. PySide6 misbehaves there in pycangui's own
           # tests, so a failing test run does not stop its helper going into
@@ -55,9 +61,15 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install
+        if: ${{ !matrix.build-only }}
         run: python -m pip install --upgrade pip && python -m pip install -r requirements-dev.txt
 
+      - name: Install the build tools only
+        if: ${{ matrix.build-only }}
+        run: python -m pip install --upgrade pip && python -m pip install "cmake>=3.28" ninja
+
       - name: Lint
+        if: ${{ !matrix.build-only }}
         run: |
           python -m ruff check .
           python -m ruff format --check .
@@ -71,7 +83,7 @@ jobs:
       # Qt needs a display. The tests ask for the offscreen platform, but
       # Linux runners also lack the X libraries Qt links against.
       - name: Install Qt's Linux dependencies
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.build-only
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0 \
@@ -79,6 +91,7 @@ jobs:
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
 
       - name: Test
+        if: ${{ !matrix.build-only }}
         continue-on-error: ${{ matrix.experimental == true }}
         env:
           QT_QPA_PLATFORM: offscreen
