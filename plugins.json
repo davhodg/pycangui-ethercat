@@ -5,10 +5,10 @@
       "name": "ethercat",
       "title": "EtherCAT",
       "description": "Scans an EtherCAT ring, sets its slaves' states, reads and writes their objects, and runs their process data.",
-      "version": "0.2",
+      "version": "0.3",
       "api_version": 3,
-      "url": "https://github.com/davhodg/pycangui-ethercat/releases/download/v0.2/ethercat-0.2.zip",
-      "sha256": "35850fccba1162256cd7a8f537ef80d1ad1196613a3f4a6d41d47d76520e280e",
+      "url": "https://github.com/davhodg/pycangui-ethercat/releases/download/v0.3/ethercat-0.3.zip",
+      "sha256": "3ca050bb839d58f67b2dd772aa7153d68bf2946da32abed84943bff37d4c3c37",
       "page": "https://github.com/davhodg/pycangui-ethercat"
     }
   ]
