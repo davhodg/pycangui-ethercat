@@ -37,7 +37,8 @@ later.
 | Windows 10 or 11, x86-64 | [Npcap](https://npcap.com); the pane says if it is missing |
 | Linux, x86-64, or ARM64 from version 0.3 | root or `CAP_NET_RAW` to open an adapter; glibc 2.35 or later |
 
-Not macOS.
+Not available on macOS: the helper that drives the network adapter is built only for Windows
+and Linux.
 
 ## Contributing
 
