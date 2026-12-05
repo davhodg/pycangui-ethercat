@@ -1,0 +1,41 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; SPDX-FileCopyrightText: 2026 davhodg
+;
+; What Npcap's Packet.dll exports, for an ARM64 import library: SOEM carries one for
+; x86 and x64 only, and Npcap installs ARM64 DLLs on Windows on ARM, not x64
+; ones. The names are those of SOEM's x64 Packet.lib. CMakeLists.txt makes the
+; library from this with lib /def /machine:arm64.
+LIBRARY Packet.dll
+EXPORTS
+    PacketAllocatePacket
+    PacketCloseAdapter
+    PacketFreePacket
+    PacketGetAdapterNames
+    PacketGetAirPcapHandle
+    PacketGetDriverVersion
+    PacketGetNetInfoEx
+    PacketGetNetType
+    PacketGetReadEvent
+    PacketGetStats
+    PacketGetStatsEx
+    PacketGetVersion
+    PacketInitPacket
+    PacketIsDumpEnded
+    PacketLibraryVersion
+    PacketOpenAdapter
+    PacketReceivePacket
+    PacketRequest
+    PacketSendPacket
+    PacketSendPackets
+    PacketSetBpf
+    PacketSetBuff
+    PacketSetDumpLimits
+    PacketSetDumpName
+    PacketSetHwFilter
+    PacketSetLoopbackBehavior
+    PacketSetMinToCopy
+    PacketSetMode
+    PacketSetNumWrites
+    PacketSetReadTimeout
+    PacketSetSnapLen
+    PacketStopDriver

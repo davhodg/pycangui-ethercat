@@ -7,11 +7,17 @@
     python build/build.py --no-test     skip the C tests
 
 On Windows the compiler is MSVC, found with vswhere and set up with its own
-vcvars64.bat, so this runs from any shell rather than only a developer prompt.
-CMake and Ninja come from requirements-dev.txt.
+vcvars64.bat -- vcvarsarm64.bat on Windows on ARM -- so this runs from any shell
+rather than only a developer prompt. CMake and Ninja come from requirements-dev.txt.
+
+The helper is built for the processor of the computer building it, x86-64 or
+ARM64, and named for it (``ecat_helper-arm64.exe``): the CI builds each on its
+own kind of runner. The helper over the scripted ring is for the tests only,
+and keeps its plain name.
 """
 
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -23,6 +29,19 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build" / "out" / sys.platform
 BIN = ROOT / "ethercat" / "bin"
 EXE = ".exe" if sys.platform == "win32" else ""
+#: This computer's processor, as the helper's name says it.
+MACHINE = {"amd64": "x86_64", "x86_64": "x86_64", "arm64": "arm64", "aarch64": "arm64"}.get(
+    platform.machine().lower(), platform.machine().lower()
+)
+
+
+#: The Visual Studio component with the compiler for this computer, and the
+#: script that sets it up.
+TOOLS, VCVARS = (
+    ("Microsoft.VisualStudio.Component.VC.Tools.ARM64", "vcvarsarm64.bat")
+    if MACHINE == "arm64"
+    else ("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "vcvars64.bat")
+)
 
 
 def msvc_environment() -> dict:
@@ -42,7 +61,7 @@ def msvc_environment() -> dict:
             "-products",
             "*",
             "-requires",
-            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            TOOLS,
             "-property",
             "installationPath",
         ],
@@ -51,8 +70,8 @@ def msvc_environment() -> dict:
         check=True,
     ).stdout.strip()
     if not install:
-        sys.exit("No Visual Studio with the C++ tools (VC.Tools.x86.x64) found.")
-    vcvars = Path(install) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+        sys.exit(f"No Visual Studio with the C++ tools ({TOOLS}) found.")
+    vcvars = Path(install) / "VC" / "Auxiliary" / "Build" / VCVARS
     shown = subprocess.run(
         f'cmd /s /c ""{vcvars}" >nul && set"', capture_output=True, text=True, check=True, shell=True
     ).stdout
@@ -92,9 +111,12 @@ def main(args: list[str]) -> int:
         subprocess.run([ctest, "--test-dir", str(OUT), "--output-on-failure"], env=env, check=True)
 
     BIN.mkdir(parents=True, exist_ok=True)
-    for name in ["ecat_helper_fake"] + ([] if fake_only else ["ecat_helper"]):
-        shutil.copy2(OUT / f"{name}{EXE}", BIN / f"{name}{EXE}")
-        print(BIN / f"{name}{EXE}")
+    built = {"ecat_helper_fake": "ecat_helper_fake"}
+    if not fake_only:
+        built["ecat_helper"] = f"ecat_helper-{MACHINE}"
+    for name, placed in built.items():
+        shutil.copy2(OUT / f"{name}{EXE}", BIN / f"{placed}{EXE}")
+        print(BIN / f"{placed}{EXE}")
     return 0
 
 

@@ -53,23 +53,26 @@ taken from its master branch.
 
 `build/build.py` builds two helpers and runs the C tests:
 
-- `ecat_helper`, over SOEM, which the plugin ships;
+- `ecat_helper`, over SOEM, which the plugin ships, named for the processor it is built for:
+  `ecat_helper-x86_64.exe`, `ecat_helper-arm64` and so on;
 - `ecat_helper_fake`, over a scripted ring of two slaves, which the tests use.
 
-Both go into `ethercat/bin`. On Windows it uses MSVC, found with vswhere; on Linux, gcc. Both
-treat warnings as errors.
+Both go into `ethercat/bin`, built for the computer's own processor. On Windows it uses MSVC,
+found with vswhere; on Linux, gcc. Both treat warnings as errors. SOEM carries Npcap's import
+libraries for x86 and x64 only, so on Windows on ARM they are made from `helper/npcap/*.def`.
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` builds the helpers, runs the C tests, the lint and the Python tests
-on every push: the latest Python on Windows and Linux, and the oldest supported Python on the
-oldest Linux runner, whose helper is the one a release ships, so that it runs on any glibc from
-2.35 on.
+on every push: the latest Python on Windows and Linux, Windows on ARM included, and the oldest
+Linux runners, x86-64 and ARM64, whose helpers are the ones a release ships, so that they run on
+any glibc from 2.35 on. On Windows on ARM a failing Python test run is let through, as PySide6
+misbehaves there; the C tests still have to pass.
 
 ## Releasing
 
 1. Set `VERSION` in `ethercat/plugin.py`, commit and push.
-2. Push a tag `v<VERSION>`. The CI builds and tests the helper on Windows and Linux and makes
+2. Push a tag `v<VERSION>`. The CI builds and tests the helpers on Windows and Linux and makes
    the release with the zip (`build/pack.py`).
 3. Write `plugins.json` from that zip, and commit it:
 

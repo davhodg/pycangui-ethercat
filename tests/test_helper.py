@@ -22,11 +22,12 @@ from pathlib import Path
 import pytest
 
 from ethercat.client import PROTOCOL, Client, HelperError
+from ethercat.ring import native_machine
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ".exe" if sys.platform == "win32" else ""
 FAKE = ROOT / "ethercat" / "bin" / f"ecat_helper_fake{EXE}"
-REAL = ROOT / "ethercat" / "bin" / f"ecat_helper{EXE}"
+REAL = ROOT / "ethercat" / "bin" / f"ecat_helper-{native_machine()}{EXE}"
 RING = "\\Device\\NPF_{FAKE-0001}"
 EMPTY = "\\Device\\NPF_{FAKE-0002}"
 #: What pycangui would write on the helper's stdin.

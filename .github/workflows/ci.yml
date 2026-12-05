@@ -24,10 +24,19 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ["3.14"]
         include:
-          # The oldest Linux runner, so the helper a release takes from it runs
-          # on any glibc from 2.35 on.
+          # The oldest Linux runners, so the helpers a release takes from them
+          # run on any glibc from 2.35 on.
           - os: ubuntu-22.04
             python: "3.12"
+          - os: ubuntu-22.04-arm
+            python: "3.14"
+          # Npcap installs ARM64 DLLs on Windows on ARM and no x64 ones, so the
+          # helper is built for it. PySide6 misbehaves there in pycangui's own
+          # tests, so a failing test run does not stop its helper going into
+          # the release; the C tests still have to pass.
+          - os: windows-11-arm
+            python: "3.14"
+            experimental: true
     steps:
       # SOEM is a submodule, pinned to the release the helper is built against.
       - uses: actions/checkout@v7
@@ -70,25 +79,27 @@ jobs:
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
 
       - name: Test
+        continue-on-error: ${{ matrix.experimental == true }}
         env:
           QT_QPA_PLATFORM: offscreen
           PYCANGUI_CIA402: external/pycangui-cia402
         run: python -m pytest -q -n auto
 
       # On a tag, the helper this job built and tested goes into the release:
-      # Windows from here, Linux from the oldest runner.
+      # Windows from windows-latest and windows-11-arm, Linux from the oldest
+      # runners.
       - name: Keep the helper for the release
-        if: startsWith(github.ref, 'refs/tags/v') && (matrix.os == 'windows-latest' || matrix.os == 'ubuntu-22.04')
+        if: >-
+          startsWith(github.ref, 'refs/tags/v') &&
+          contains(fromJSON('["windows-latest", "windows-11-arm", "ubuntu-22.04", "ubuntu-22.04-arm"]'), matrix.os)
         uses: actions/upload-artifact@v7
         with:
-          name: helper-${{ runner.os }}
-          path: |
-            ethercat/bin/ecat_helper
-            ethercat/bin/ecat_helper.exe
+          name: helper-${{ runner.os }}-${{ runner.arch }}
+          path: ethercat/bin/ecat_helper-*
           if-no-files-found: error
 
   # A tag v<VERSION> makes a GitHub release with the zip pycangui installs,
-  # both helpers in it. plugins.json is then written from that zip
+  # the four helpers in it. plugins.json is then written from that zip
   # (build/pack.py --list) and committed.
   release:
     needs: test

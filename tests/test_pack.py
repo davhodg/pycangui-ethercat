@@ -32,8 +32,8 @@ def pack(tmp_path, monkeypatch):
     for name in module.LEGAL:
         shutil.copy2(ROOT / name, root / name)
     (root / "ethercat" / "bin").mkdir()
-    (root / "ethercat" / "bin" / "ecat_helper.exe").write_bytes(b"MZ windows")
-    (root / "ethercat" / "bin" / "ecat_helper").write_bytes(b"\x7fELF linux")
+    for name in module.HELPERS:
+        (root / "ethercat" / name).write_bytes(name.encode())
     (root / "ethercat" / "bin" / "ecat_helper_fake.exe").write_bytes(b"MZ tests only")
     monkeypatch.setattr(module, "ROOT", root)
     monkeypatch.setattr(module, "FOLDER", root / "ethercat")
@@ -47,7 +47,7 @@ def test_the_zip_carries_both_helpers_and_not_the_fake(pack, tmp_path):
         names = set(archive.namelist())
         modes = {info.filename: (info.external_attr >> 16) & 0o777 for info in archive.infolist()}
     assert {"ethercat/plugin.py", "ethercat/LICENSE", "ethercat/NOTICE"} <= names
-    assert modes["ethercat/bin/ecat_helper"] == modes["ethercat/bin/ecat_helper.exe"] == 0o755
+    assert all(modes[f"ethercat/{name}"] == 0o755 for name in pack.HELPERS)
     assert not any("fake" in name or "__pycache__" in name for name in names)
 
 
@@ -55,8 +55,9 @@ def test_pycangui_installs_it_with_the_helper_runnable(pack, tmp_path):
     zipped = pack.pack(tmp_path / "ethercat-0.1.zip")
     installed = plugin_package.install(zipped, tmp_path / "plugins")
     assert installed.name == "ethercat"
-    helper = tmp_path / "plugins" / "ethercat" / "bin" / "ecat_helper"
-    assert helper.is_file() and (helper.parent / "ecat_helper.exe").is_file()
+    folder = tmp_path / "plugins" / "ethercat"
+    assert all((folder / name).is_file() for name in pack.HELPERS)
+    helper = folder / "bin" / "ecat_helper-x86_64"
     if os.name == "posix":
         assert os.access(helper, os.X_OK)
 

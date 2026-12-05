@@ -6,10 +6,11 @@
     python build/pack.py v0.1                the zip, refused unless the tag is VERSION
     python build/pack.py --list ZIP          plugins.json written for ZIP, a release's zip
 
-One zip for Windows and Linux: it carries both helpers, bin/ecat_helper.exe and
-bin/ecat_helper, and pycangui runs the one for the computer it is on. The CI
-builds each on its own system and packs them when a tag v<VERSION> is pushed;
-the scripted ring's helper, which only the tests use, is left out.
+One zip for Windows and Linux, on x86-64 and ARM64: it carries a helper for
+each, bin/ecat_helper-x86_64.exe, bin/ecat_helper-arm64 and so on, and the one
+for the computer it is on is run. The CI builds each on its own kind of runner
+and packs them when a tag v<VERSION> is pushed; the scripted ring's helper,
+which only the tests use, is left out.
 
 Unlike the CiA 402 plugin's, this zip is not the same from one build to the
 next -- compilers stamp what they make -- so plugins.json is written from the
@@ -37,8 +38,13 @@ DESCRIPTION = (
     "Scans an EtherCAT ring, sets its slaves' states, reads and writes their objects, "
     "and runs their process data."
 )
-#: The helpers the plugin ships, one for each system.
-HELPERS = ("bin/ecat_helper.exe", "bin/ecat_helper")
+#: The helpers the plugin ships, one for each system and processor.
+HELPERS = (
+    "bin/ecat_helper-x86_64.exe",
+    "bin/ecat_helper-arm64.exe",
+    "bin/ecat_helper-x86_64",
+    "bin/ecat_helper-arm64",
+)
 #: Beside the plugin in the zip: the helpers are GPL, and SOEM's notice goes with them.
 LEGAL = ("LICENSE", "NOTICE")
 EPOCH = (1980, 1, 1, 0, 0, 0)

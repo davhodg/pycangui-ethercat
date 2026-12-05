@@ -12,23 +12,72 @@ again with the new port.
 It also keeps what the helper's answers have said about the ring -- whether an
 adapter is open, the slaves, the process data's map -- for the devices it
 provides to the rest of pycangui (``devices.py``), whichever pane asked.
+
+The plugin carries a helper for each system and processor, named for the
+processor: ``bin/ecat_helper-x86_64`` and ``bin/ecat_helper-arm64``, ``.exe``
+on Windows. pycangui with plugin API 4 picks the one for this computer; an
+older one is given it by name. The computer's own processor counts, not
+Python's: on Windows on ARM, Npcap installs ARM64 DLLs and no x64 ones, so an
+x64 helper run emulated would find no Npcap, even under an x64 pycangui.
 """
 
 from __future__ import annotations
 
+import ctypes
+import platform
+import sys
+import sysconfig
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
 from .client import Client, HelperError, Worker
 
-#: The helper, relative to the plugin's folder (".exe" is added on Windows).
+#: The helper, relative to the plugin's folder (".exe" is added on Windows),
+#: without the processor its name ends with.
 HELPER = "bin/ecat_helper"
+#: The ways a processor is spelled, to the one the helpers' names use.
+MACHINES = {"x86_64": "x86_64", "amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}
+#: IsWow64Process2's machine types.
+_IMAGE_MACHINES = {0x8664: "x86_64", 0xAA64: "arm64"}
 #: Requests after which the slaves as they were are no longer reachable:
 #: a scan finds them again, open and close let go of the adapter, stop ends
 #: the process data. ``ending`` is said before any of them is sent.
 ENDS = frozenset({"scan", "open", "close", "stop"})
+
+
+def native_machine() -> str:
+    """This computer's own processor, as the helpers' names say it, whatever
+    the processor Python runs as: an x64 Python emulated on Windows on ARM
+    still answers ARM64."""
+    if sys.platform == "win32":
+        try:
+            process, native = ctypes.c_ushort(), ctypes.c_ushort()
+            kernel32 = ctypes.WinDLL("kernel32")
+            this = kernel32.GetCurrentProcess()
+            if kernel32.IsWow64Process2(this, ctypes.byref(process), ctypes.byref(native)):
+                if found := _IMAGE_MACHINES.get(native.value):
+                    return found
+        except (AttributeError, OSError):
+            pass  # before Windows 10 1709: no ARM to speak of
+    for name in (sysconfig.get_platform().rpartition("-")[2], platform.machine()):
+        if found := MACHINES.get(name.lower()):
+            return found
+    return platform.machine().lower()
+
+
+def helper_name(app, folder: Path | None = None) -> str:
+    """What ``app.helper`` is given: the name without the processor where
+    pycangui picks it (plugin API 4), otherwise the helper for this computer's
+    processor, or the bare name where there is none."""
+    if hasattr(app, "program"):
+        return HELPER
+    folder = folder or Path(__file__).resolve().parent
+    named = f"{HELPER}-{native_machine()}"
+    exe = ".exe" if sys.platform == "win32" else ""
+    return named if (folder / f"{named}{exe}").is_file() else HELPER
 
 
 class Ring(QObject):
@@ -70,7 +119,7 @@ class Ring(QObject):
             return
         self._worker = self._worker or Worker()
         try:
-            self._helper = self.app.helper(HELPER, on_ready=self._ready)
+            self._helper = self.app.helper(helper_name(self.app), on_ready=self._ready)
         except (FileNotFoundError, ValueError, OSError):
             self.failed.emit("no_helper")
 

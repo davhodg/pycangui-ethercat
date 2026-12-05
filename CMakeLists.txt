@@ -60,6 +60,29 @@ if(ECAT_WITH_SOEM)
         target_link_options(ecat_helper PRIVATE /DELAYLOAD:wpcap.dll /DELAYLOAD:Packet.dll)
         target_link_libraries(ecat_helper PRIVATE delayimp)
     endif()
+    if(MSVC AND CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+        # SOEM links Npcap's import libraries for x64 here, going by pointer
+        # size, and carries none for ARM64: they are made from helper/npcap's
+        # .def files and put in place of the x64 ones.
+        set(ECAT_NPCAP_LIBS)
+        foreach(dll wpcap Packet)
+            set(lib ${CMAKE_CURRENT_BINARY_DIR}/npcap/${dll}.lib)
+            add_custom_command(
+                OUTPUT ${lib}
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/npcap
+                COMMAND ${CMAKE_AR} /nologo /machine:arm64
+                        /def:${CMAKE_CURRENT_SOURCE_DIR}/helper/npcap/${dll}.def /out:${lib}
+                DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/helper/npcap/${dll}.def
+                VERBATIM)
+            list(APPEND ECAT_NPCAP_LIBS ${lib})
+        endforeach()
+        add_custom_target(ecat_npcap_arm64 DEPENDS ${ECAT_NPCAP_LIBS})
+        get_target_property(soem_libs soem INTERFACE_LINK_LIBRARIES)
+        list(FILTER soem_libs EXCLUDE REGEX "wpcap/Lib/x64/")
+        set_target_properties(soem PROPERTIES INTERFACE_LINK_LIBRARIES "${soem_libs}")
+        add_dependencies(ecat_helper ecat_npcap_arm64)
+        target_link_libraries(ecat_helper PRIVATE ${ECAT_NPCAP_LIBS})
+    endif()
 endif()
 
 enable_testing()

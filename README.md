@@ -30,7 +30,9 @@ nothing is left holding the adapter.
 
 In pycangui, *Manage plugins*, *Check for plugins*, or install the zip from the
 [releases](https://github.com/davhodg/pycangui-ethercat/releases). One zip serves Windows and
-Linux: it carries the helper for each.
+Linux, on x86-64 and ARM64: it carries the helper for each, and runs the one for the computer's
+own processor -- on Windows on ARM the ARM64 one, as Npcap there has no x64 DLLs, even where
+pycangui itself runs as x64.
 
 It needs pycangui with plugin API 3, which is in the release after 0.6.2; until then, pycangui
 from master. On Windows, install [Npcap](https://npcap.com) as well; the pane says so if it is
