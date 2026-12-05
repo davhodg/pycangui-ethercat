@@ -21,7 +21,7 @@ from .ring import Ring
 
 API_VERSION = 3
 NAME = "EtherCAT"
-VERSION = "0.2"
+VERSION = "0.3"
 DESCRIPTION = (
     "Scans an EtherCAT ring, sets its slaves' states, reads and writes their objects, "
     "and runs their process data."
