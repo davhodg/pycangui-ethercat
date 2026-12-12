@@ -12,7 +12,9 @@
 
     Process data as a real ring has it: the drive's PDO assignment is in its
     dictionary (0x1C12, 0x1C13, 0x1600, 0x1A00) for the helper to read, and its
-    process data takes the same places. In SAFE-OP a slave sends inputs and
+    process data takes the same places. As some real drives do, it answers the
+    assignment (0x1C12, 0x1C13) in PRE-OP only, as write-only after; with
+    ECAT_FAKE_ASSIGN_WRITE_ONLY set in its environment, in no state at all. In SAFE-OP a slave sends inputs and
     ignores outputs; in OP it takes both. The drive walks the CiA 402 state
     machine from its controlword, however that arrives, and in Operation enabled
     follows its target: at once in profile position, by the target velocity
@@ -60,6 +62,7 @@
 #define FAKE_ABORT_NO_OBJECT    ( 0x06020000UL )    /*!< SDO abort: object does not exist */
 #define FAKE_ABORT_NO_SUB       ( 0x06090011UL )    /*!< SDO abort: sub-index does not exist */
 #define FAKE_ABORT_READ_ONLY    ( 0x06010002UL )    /*!< SDO abort: attempt to write a read-only object */
+#define FAKE_ABORT_WRITE_ONLY   ( 0x06010001UL )    /*!< SDO abort: attempt to read a write-only object */
 #define FAKE_ABORT_LENGTH       ( 0x06070010UL )    /*!< SDO abort: data type does not match, length of service parameter does not match */
 
 /* The process image, as 0x1600 and 0x1A00 lay the drive's out, the I/O slave's byte after it. */
@@ -435,9 +438,16 @@ ecat_port_sts_t ecat_port_sdo_read( ECAT_PORT_CTX_T* const ctx_p,
     if( ECAT_PORT_STS_OK == sts )
     {
         FAKE_OBJECT_T const* const object_p = object_find( ctx_p, index, sub, abort_p );
+        uint16_t const state = (uint16_t)( ctx_p->slaves[position - 1U].state & ECAT_PORT_STATE_MASK );
+        bool const assignment = ( 0x1C12U == index ) || ( 0x1C13U == index );
 
         if( NULL == object_p )
         {
+            sts = ECAT_PORT_STS_SDO_ABORT;
+        }
+        else if( assignment && ( ( ECAT_PORT_STATE_PREOP != state ) || ( NULL != getenv( "ECAT_FAKE_ASSIGN_WRITE_ONLY" ) ) ) )
+        {
+            *abort_p = FAKE_ABORT_WRITE_ONLY;
             sts = ECAT_PORT_STS_SDO_ABORT;
         }
         else if( object_p->len > *len_p )

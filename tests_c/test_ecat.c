@@ -533,6 +533,7 @@ static void test_the_map_lays_out_the_process_data( void )
     CHECK( has( "{\"slave\":1,\"dir\":\"in\",\"index\":24641,\"sub\":0,\"bits\":16,\"bit\":0}" ) );     /* 0x6041 */
     CHECK( has( "{\"slave\":1,\"dir\":\"in\",\"index\":24684,\"sub\":0,\"bits\":32,\"bit\":56}" ) );    /* 0x606C */
     CHECK( !has( "\"slave\":2,\"dir\"" ) );     /* no mailbox: an area, no entries */
+    CHECK( has( "\"unread\":[]" ) );            /* read in PRE-OP, the only state the fake answers it in */
 
     ask( "{\"id\":6,\"op\":\"map\"}" );
     CHECK( has( "\"error\":\"bad_state\"" ) );  /* in SAFE-OP now, not PRE-OP */

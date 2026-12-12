@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -156,6 +157,23 @@ def al_text(code: int) -> str:
     return f"0x{code:04X} {AL_STATUS.get(code, 'Unknown')}" if code else ""
 
 
+def unread_text(unread: dict) -> str:
+    """A PDO assignment the map could not read, said for the Event Log: which,
+    where the reading stopped, why, and what that leaves."""
+    which = "output" if unread["dir"] == "out" else "input"
+    why = (
+        f"SDO abort 0x{unread['abort']:08X}: {SDO_ABORTS.get(unread['abort'], 'unknown abort code')}"
+        if unread["abort"]
+        else "no answer, or a value out of range"
+    )
+    return (
+        f"EtherCAT slave {unread['slave']}: its {which} PDO assignment could not be read, "
+        f"at 0x{unread['index']:04X}:{unread['sub']:02X} ({why}). Its process data is shown "
+        "as raw bits, and an object mapped there is written by SDO, which the process data "
+        "then overwrites."
+    )
+
+
 def parse_number(text: str, top: int) -> int | None:
     """A number typed as hex (0x...) or decimal, from 0 to ``top``; None if it is not one."""
     try:
@@ -215,10 +233,15 @@ def parse_value(text: str, bits: int) -> int | None:
 
 
 def show_value(data: bytes) -> str:
-    """A value as the slave sent it: the bytes, and what they are as a little-endian number."""
-    shown = data.hex(" ").upper()
+    """A value as the slave sent it: up to 8 bytes the little-endian number they
+    are, in hex and decimal as the process data shows it, with the bytes after;
+    more, the bytes. Text as well, where every byte is printable."""
+    raw = " ".join(f"0x{byte:02X}" for byte in data)
     if 0 < len(data) <= 8:
-        shown += f"  =  {int.from_bytes(data, 'little')}"
+        number = int.from_bytes(data, "little")
+        shown = f"0x{number:0{2 * len(data)}X}  =  {number}  (bytes {raw})"
+    else:
+        shown = raw
     if data and all(32 <= b < 127 for b in data):
         shown += f'  =  "{data.decode("ascii")}"'
     return shown
@@ -396,9 +419,20 @@ class EthercatView(QWidget):
         layout.addLayout(status_row)
         layout.addLayout(top)
         layout.addLayout(ring_row)
-        layout.addWidget(self.table, 1)
-        layout.addWidget(sdo)
-        layout.addWidget(pdo, 1)
+        # The slaves above, the objects and the process data below, with the
+        # line between them dragged to give either more room.
+        below = QWidget()
+        below_layout = QVBoxLayout(below)
+        below_layout.setContentsMargins(0, 0, 0, 0)
+        below_layout.addWidget(sdo)
+        below_layout.addWidget(pdo, 1)
+        self.splitter = QSplitter(Qt.Vertical)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self.table)
+        self.splitter.addWidget(below)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 2)
+        layout.addWidget(self.splitter, 1)
 
         ring.connected.connect(self._connected)
         ring.failed.connect(self._failed)
@@ -644,7 +678,12 @@ class EthercatView(QWidget):
         self.process = None
         self._states(answer, None)
         self._show_rows()
-        self.process_result.setText("")
+        unread = answer.get("unread", [])
+        for each in unread:
+            self.ring.app.warn(unread_text(each))
+        self.process_result.setText(
+            "Some PDO assignments could not be read: see the Event Log." if unread else ""
+        )
         self._timer.start()
         self._ask_process()
 

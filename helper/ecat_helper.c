@@ -60,6 +60,7 @@ static void do_process( ECAT_HELPER_CTX_T* const ctx_p, ECAT_JSON_OUT_T* const o
 static void do_stop( ECAT_HELPER_CTX_T* const ctx_p, ECAT_JSON_OUT_T* const out_p );
 static void unmap( ECAT_HELPER_CTX_T* const ctx_p );
 static void read_entries( ECAT_HELPER_CTX_T* const ctx_p );
+static void place_entries( ECAT_HELPER_CTX_T* const ctx_p );
 static void read_assignment( ECAT_HELPER_CTX_T* const ctx_p,
                              uint16_t const position,
                              uint16_t const assignment,
@@ -69,7 +70,8 @@ static bool sdo_number( ECAT_HELPER_CTX_T* const ctx_p,
                         uint16_t const position,
                         uint16_t const index,
                         uint8_t const sub,
-                        uint32_t* const value_p );
+                        uint32_t* const value_p,
+                        uint32_t* const abort_p );
 static ECAT_HELPER_ENTRY_T const* find_entry( ECAT_HELPER_CTX_T const* const ctx_p,
                                               uint16_t const slave,
                                               uint16_t const index,
@@ -683,7 +685,8 @@ static void do_sdo_write( ECAT_HELPER_CTX_T* const ctx_p, ECAT_JSON_OUT_T* const
     The slaves must be in PRE-OP, and are in SAFE-OP after. The answer gives
     the image's size, each slave's area in it, and each PDO entry the slaves'
     assignments (0x1C12, 0x1C13) list, read by SDO: a slave without a mailbox
-    has an area but no entries.
+    has an area but no entries. An assignment that could not be read is in
+    "unread", with the object the reading stopped at and the abort code.
 
     \param  ctx_p   The helper.
     \param  out_p   The answer.
@@ -705,6 +708,13 @@ static void do_map( ECAT_HELPER_CTX_T* const ctx_p, ECAT_JSON_OUT_T* const out_p
         ecat_port_sts_t sts;
 
         unmap( ctx_p );
+        /*
+            The assignments are read while the slaves are still in PRE-OP: the
+            map takes them to SAFE-OP, and some refuse to read 0x1C12 and 0x1C13
+            in any state after it. Where each slave's part starts is known only
+            once mapped, so the entries are placed after.
+        */
+        read_entries( ctx_p );
         sts = ecat_port_map( ctx_p->port_p, &image );
         if( ECAT_PORT_STS_OK != sts )
         {
@@ -712,8 +722,7 @@ static void do_map( ECAT_HELPER_CTX_T* const ctx_p, ECAT_JSON_OUT_T* const out_p
         }
         else
         {
-            /* The entries first, by SDO, before the cycle shares the ring. */
-            read_entries( ctx_p );
+            place_entries( ctx_p );
             ctx_p->mapped = ecat_cycle_start( ctx_p->port_p, &image, period_us );
             if( !ctx_p->mapped )
             {
@@ -758,6 +767,21 @@ static void do_map( ECAT_HELPER_CTX_T* const ctx_p, ECAT_JSON_OUT_T* const out_p
                     ecat_json_out_u32( out_p, "sub", entry_p->sub );
                     ecat_json_out_u32( out_p, "bits", entry_p->bits );
                     ecat_json_out_u32( out_p, "bit", entry_p->bit );
+                    ecat_json_out_close( out_p, false );
+                }
+                ecat_json_out_close( out_p, true );
+
+                ecat_json_out_open( out_p, "unread", true );
+                for( size_t idx = 0U; idx < ctx_p->unread_count; idx++ )
+                {
+                    ECAT_HELPER_UNREAD_T const* const unread_p = &ctx_p->unread[idx];
+
+                    ecat_json_out_open( out_p, NULL, false );
+                    ecat_json_out_u32( out_p, "slave", unread_p->slave );
+                    ecat_json_out_str( out_p, "dir", unread_p->out ? "out" : "in" );
+                    ecat_json_out_u32( out_p, "index", unread_p->index );
+                    ecat_json_out_u32( out_p, "sub", unread_p->sub );
+                    ecat_json_out_u32( out_p, "abort", unread_p->abort );
                     ecat_json_out_close( out_p, false );
                 }
                 ecat_json_out_close( out_p, true );
@@ -969,6 +993,7 @@ static void unmap( ECAT_HELPER_CTX_T* const ctx_p )
     ecat_cycle_stop();
     ctx_p->mapped = false;
     ctx_p->entry_count = 0U;
+    ctx_p->unread_count = 0U;
     return;
 }
 
@@ -976,25 +1001,28 @@ static void unmap( ECAT_HELPER_CTX_T* const ctx_p )
 /*!
     \brief  Read every mailbox slave's PDO assignment into the entry list.
 
-    \param  ctx_p   The helper, the ring mapped.
+    Each entry's bit is counted from the start of its slave's own part, until
+    place_entries() moves it to where that part is in the image.
+
+    \param  ctx_p   The helper, the slaves in PRE-OP.
 
     \return None.
 */
 static void read_entries( ECAT_HELPER_CTX_T* const ctx_p )
 {
     ECAT_PORT_SLAVE_T slave;
-    ECAT_PORT_AREA_T area;
 
     ctx_p->entry_count = 0U;
+    ctx_p->unread_count = 0U;
     for( uint16_t position = 1U;
          ( position <= ECAT_PORT_MAX_SLAVES ) &&
          ( ECAT_PORT_STS_OK == ecat_port_slave( ctx_p->port_p, position, &slave ) );
          position++ )
     {
-        if( slave.mailbox && ( ECAT_PORT_STS_OK == ecat_port_area( ctx_p->port_p, position, &area ) ) )
+        if( slave.mailbox )
         {
-            read_assignment( ctx_p, position, 0x1C12U, true, area.out_bit );
-            read_assignment( ctx_p, position, 0x1C13U, false, area.in_bit );
+            read_assignment( ctx_p, position, 0x1C12U, true, 0U );
+            read_assignment( ctx_p, position, 0x1C13U, false, 0U );
         }
         else
         {
@@ -1006,11 +1034,58 @@ static void read_entries( ECAT_HELPER_CTX_T* const ctx_p )
 
 /*----------------------------------------------------------------------------*/
 /*!
+    \brief  Move each entry to where its slave's part is in the image the map made.
+
+    An entry that does not fit its slave's part is dropped: the master laid
+    the part out from something other than the assignment read, and a value
+    read or written there would be another object's.
+
+    \param  ctx_p   The helper, the ring mapped.
+
+    \return None.
+*/
+static void place_entries( ECAT_HELPER_CTX_T* const ctx_p )
+{
+    size_t kept = 0U;
+
+    for( size_t idx = 0U; idx < ctx_p->entry_count; idx++ )
+    {
+        ECAT_HELPER_ENTRY_T entry = ctx_p->entries[idx];
+        ECAT_PORT_AREA_T area;
+
+        if( ECAT_PORT_STS_OK == ecat_port_area( ctx_p->port_p, entry.slave, &area ) )
+        {
+            uint32_t const first = entry.out ? area.out_bit : area.in_bit;
+            uint32_t const bits = entry.out ? area.out_bits : area.in_bits;
+
+            if( ( entry.bit + entry.bits ) <= bits )
+            {
+                entry.bit += first;
+                ctx_p->entries[kept] = entry;
+                kept++;
+            }
+            else
+            {
+                /* Past the end of its slave's part. */
+            }
+        }
+        else
+        {
+            /* Its slave is not in the map. */
+        }
+    }
+    ctx_p->entry_count = kept;
+    return;
+}
+
+/*----------------------------------------------------------------------------*/
+/*!
     \brief  Add the entries of one PDO assignment, laid out from a first bit.
 
     Each assigned PDO's entries follow one another; an entry of index 0 is a
     gap, which takes its bits but is not listed. Stops at the first SDO that
-    fails: a slave with a fixed mapping may not have the assignment objects.
+    fails, and notes where and why: the slave's process data is then raw
+    bits, which the master is told rather than left to find out.
 
     \param  ctx_p       The helper.
     \param  position    The slave.
@@ -1028,20 +1103,34 @@ static void read_assignment( ECAT_HELPER_CTX_T* const ctx_p,
 {
     uint32_t bit = first_bit;
     uint32_t pdos = 0U;
-    bool ok = sdo_number( ctx_p, position, assignment, 0U, &pdos ) && ( pdos <= UINT8_MAX );
+    uint16_t at_index = assignment;
+    uint8_t at_sub = 0U;
+    uint32_t abort_code = 0U;
+    bool ok = sdo_number( ctx_p, position, assignment, 0U, &pdos, &abort_code ) && ( pdos <= UINT8_MAX );
 
     for( uint32_t pdo_sub = 1U; ok && ( pdo_sub <= pdos ); pdo_sub++ )
     {
         uint32_t pdo = 0U;
         uint32_t count = 0U;
 
-        ok = sdo_number( ctx_p, position, assignment, (uint8_t)pdo_sub, &pdo ) && ( pdo <= UINT16_MAX ) &&
-             sdo_number( ctx_p, position, (uint16_t)pdo, 0U, &count ) && ( count <= UINT8_MAX );
+        at_sub = (uint8_t)pdo_sub;
+        ok = sdo_number( ctx_p, position, assignment, at_sub, &pdo, &abort_code ) && ( pdo <= UINT16_MAX );
+        if( ok )
+        {
+            at_index = (uint16_t)pdo;
+            at_sub = 0U;
+            ok = sdo_number( ctx_p, position, at_index, 0U, &count, &abort_code ) && ( count <= UINT8_MAX );
+        }
+        else
+        {
+            /* Which PDO is assigned there could not be read. */
+        }
         for( uint32_t entry_sub = 1U; ok && ( entry_sub <= count ); entry_sub++ )
         {
             uint32_t entry = 0U;
 
-            ok = sdo_number( ctx_p, position, (uint16_t)pdo, (uint8_t)entry_sub, &entry );
+            at_sub = (uint8_t)entry_sub;
+            ok = sdo_number( ctx_p, position, at_index, at_sub, &entry, &abort_code );
             if( ok )
             {
                 uint16_t const index = (uint16_t)( entry >> 16U );
@@ -1071,6 +1160,20 @@ static void read_assignment( ECAT_HELPER_CTX_T* const ctx_p,
             }
         }
     }
+    if( ( !ok ) && ( ctx_p->unread_count < ECAT_HELPER_MAX_UNREAD ) )
+    {
+        ECAT_HELPER_UNREAD_T const unread =
+        {
+            .slave = position, .out = out, .index = at_index, .sub = at_sub, .abort = abort_code
+        };
+
+        ctx_p->unread[ctx_p->unread_count] = unread;
+        ctx_p->unread_count++;
+    }
+    else
+    {
+        /* Read whole, or no room to say it was not. */
+    }
     return;
 }
 
@@ -1083,6 +1186,7 @@ static void read_assignment( ECAT_HELPER_CTX_T* const ctx_p,
     \param  index       The object's index.
     \param  sub         Its sub-index.
     \param  value_p     Its value, little-endian as the slave sent it.
+    \param  abort_p     The SDO abort code when the slave refused it; 0 otherwise.
 
     \return true when it was read and was 1 to 4 bytes.
 */
@@ -1090,12 +1194,12 @@ static bool sdo_number( ECAT_HELPER_CTX_T* const ctx_p,
                         uint16_t const position,
                         uint16_t const index,
                         uint8_t const sub,
-                        uint32_t* const value_p )
+                        uint32_t* const value_p,
+                        uint32_t* const abort_p )
 {
     size_t len = ECAT_HELPER_DATA_LEN;
-    uint32_t abort_code = 0U;
     bool const ok = ( ECAT_PORT_STS_OK ==
-                      ecat_port_sdo_read( ctx_p->port_p, position, index, sub, ctx_p->data, &len, &abort_code ) ) &&
+                      ecat_port_sdo_read( ctx_p->port_p, position, index, sub, ctx_p->data, &len, abort_p ) ) &&
                     ( 0U != len ) && ( len <= 4U );
 
     *value_p = 0U;

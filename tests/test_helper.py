@@ -278,6 +278,27 @@ def test_without_the_driver_it_starts_and_says_so():
         process.wait(5)
 
 
+def test_an_assignment_that_cannot_be_read_is_said_rather_than_left_as_raw_bits():
+    """A drive whose 0x1C12 and 0x1C13 are write-only: the map still runs,
+    with no entries for it, and says which assignment and why."""
+    process, port = start(ECAT_FAKE_ASSIGN_WRITE_ONLY="1")
+    try:
+        made = Client(port)
+        made.hello(TOKEN)
+        made.request("open", adapter=RING)
+        made.request("scan")
+        mapped = made.request("map", period_us=2000)
+        assert mapped["entries"] == []
+        assert [(u["slave"], u["dir"], u["index"], u["sub"], u["abort"]) for u in mapped["unread"]] == [
+            (1, "out", 0x1C12, 0, 0x06010001),
+            (1, "in", 0x1C13, 0, 0x06010001),
+        ]
+        made.close()
+    finally:
+        process.kill()
+        process.wait(5)
+
+
 def test_the_real_helper_starts_and_says_whether_it_has_its_driver():
     """Over SOEM: it starts whether or not Npcap is installed, which it says."""
     process, port = start(REAL)

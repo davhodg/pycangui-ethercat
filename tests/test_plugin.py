@@ -141,6 +141,20 @@ def test_safe_op_waits_for_the_process_data(app, view):
     assert view.slaves[1]["state"] == "PREOP"
 
 
+def test_an_assignment_that_cannot_be_read_is_warned_of(app, window, monkeypatch):
+    """Raw bits where objects were expected, said in the Event Log: once for
+    the drive's outputs and once for its inputs."""
+    monkeypatch.setenv("ECAT_FAKE_ASSIGN_WRITE_ONLY", "1")
+    warnings = []
+    window.ctx.events.posted.connect(lambda _message, level: warnings.append(level == "warning"))
+    window.panes.show(PANE)
+    found = window.panes.view(PANE)
+    assert wait_for(app, lambda: found.adapters.count() > 0), found.status.text()
+    started(app, found)
+    assert not any("index" in row for row in found.rows if row["slave"] == 1)
+    assert sum(warnings) == 2
+
+
 def choose(view, slave: int, way: str, index: int | None) -> dict:
     for number, row in enumerate(view.rows):
         if (row["slave"], row["dir"], row.get("index")) == (slave, way, index):
@@ -202,7 +216,7 @@ def test_objects_are_read_and_written(app, view):
     view.index.setText("0x6061")
     view.sdo_read()
     assert wait_for(app, lambda: "0x6061:0 =" in view.result.text())
-    assert view.result.text().startswith("0x6061:0 = 03")
+    assert view.result.text().startswith("0x6061:0 = 0x03 ")
 
 
 def test_an_abort_is_shown_with_its_code(app, view):

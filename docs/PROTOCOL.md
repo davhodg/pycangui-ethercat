@@ -97,7 +97,11 @@ so a value of whole bytes at a whole byte is little-endian, as on the wire. Byte
 - `areas`: each slave's part of the images: `slave`, `out_bit`, `out_bits`, `in_bit`, `in_bits`.
 - `entries`: each object in the process data, from the slaves' PDO assignments (0x1C12 and
   0x1C13, read by SDO): `slave`, `dir` (`out` or `in`), `index`, `sub`, `bits`, `bit`. A slave
-  without a mailbox has an area but no entries; write to its outputs by `bit` and `bits`.
+  without a mailbox has an area but no entries; write to its outputs by `bit` and `bits`. They
+  are read while the slaves are still in PRE-OP, as some answer them in no other state.
+- `unread`: each PDO assignment that could not be read, so has no entries: `slave`, `dir`, the
+  `index` and `sub` the reading stopped at, and `abort`, the SDO abort code, 0 when it failed
+  another way. At most 32 are listed.
 - `pdo_write`: `data` is the value, `(bits + 7) / 8` bytes, sent from the next cycle on.
 - `process`: `outputs` as being sent and `inputs` as last taken; `wkc` is the last cycle's working
   counter, `expected_wkc` what it is when every slave takes part (1 for each that sends inputs, 2
